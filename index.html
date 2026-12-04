@@ -826,13 +826,16 @@
 
       // App State
       const state = {
-        queue: JSON.parse(localStorage.getItem('koto_ios_q_v1') || 'null') || STARTER,
+        queue: JSON.parse(localStorage.getItem('koto_ios_q_v1') || 'null') || STARTER.map((x) => ({ ...x })),
         idx: 0,
         playlistMode: false,
         lastVideoId: '',
         player: null,
         ready: false,
         playing: false,
+        tickTimer: null,
+        importToken: 0,
+        playlistErrorHandler: null,
         rubyMode: 'hiragana',
         fontSerif: true,
         fontSize: 1.38,
@@ -930,7 +933,13 @@
       }
 
       function renderQueue() {
-        $('queueList').innerHTML = state.queue.map((t, i) => `
+        const header = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px;">
+            <span class="hint">目前歌單 · 共 ${state.queue.length} 首</span>
+            <button id="resetQueueBtn" class="btn" style="height:26px;padding:0 8px;font-size:11px;" type="button">還原預設歌單</button>
+          </div>
+        `;
+        $('queueList').innerHTML = header + state.queue.map((t, i) => `
           <div class="list-item ${!state.playlistMode && i === state.idx ? 'active' : ''}" data-qi="${i}">
             <div style="min-width:0;">
               <div class="item-title">${esc(t.title)}</div>
@@ -973,9 +982,111 @@
       function parseYtmLink(raw) {
         const s = String(raw || '').trim();
         if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return { videoId: s, listId: null };
-        const vm = s.match(/(?:v=|youtu\.be\/|shorts\/)([a-zA-Z0-9_-]{11})/);
+        if (/^(?:VL)?(?:PL|OLAK5uy_|RDCLAK5uy_|UU|LL|FL)[a-zA-Z0-9_-]+$/.test(s)) {
+          return { videoId: null, listId: s.replace(/^VL(?=PL|OLAK|RD)/, '') };
+        }
+        const vm = s.match(/(?:[?&]v=|youtu\.be\/|shorts\/|embed\/|live\/)([a-zA-Z0-9_-]{11})/);
         const lm = s.match(/[?&]list=([a-zA-Z0-9_-]+)/);
-        return { videoId: vm ? vm[1] : null, listId: lm ? lm[1] : null };
+        const listId = lm ? lm[1].replace(/^VL(?=PL|OLAK|RD)/, '') : null;
+        return { videoId: vm ? vm[1] : null, listId };
+      }
+
+      async function fetchVideoMeta(videoId, fallbackTitle = '') {
+        let title = fallbackTitle || videoId, artist = '';
+        try {
+          const r = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}`);
+          const d = await r.json();
+          if (d && d.title) {
+            const c = cleanTitleArtist(d.title, d.author_name || '');
+            title = c.title; artist = c.artist;
+          }
+        } catch {}
+        return { title, artist };
+      }
+
+      function recreatePlayer(extraPlayerVars = {}) {
+        return new Promise((resolve) => {
+          try { state.player?.destroy?.(); } catch {}
+          state.player = null;
+          state.ready = false;
+          state.playing = false;
+          if (!$('ytMount')) {
+            const wrap = document.querySelector('.yt-wrap');
+            if (wrap) wrap.innerHTML = '<div id="ytMount"></div>';
+          }
+          initPlayer({ extraPlayerVars, onReadyOnce: resolve });
+        });
+      }
+
+      async function resolvePlaylistIds(listId) {
+        if (/^(?:LM|WL|LL)$/i.test(listId)) {
+          throw new Error('無法讀取個人專屬清單（如「喜歡的音樂」或「稍後觀看」），請改用公開或不公開的自訂播放清單連結。');
+        }
+        const waitForIds = (prevKey, timeoutMs) => new Promise((resolve, reject) => {
+          let settled = false;
+          const finish = (fn, val) => {
+            if (settled) return;
+            settled = true;
+            clearInterval(poll);
+            clearTimeout(timer);
+            state.playlistErrorHandler = null;
+            fn(val);
+          };
+          state.playlistErrorHandler = (code) => {
+            finish(reject, new Error(`YouTube 無法載入此播放清單（錯誤碼 ${code}），請確認清單權限為「公開」或「不公開」。`));
+          };
+          const check = () => {
+            if (!state.ready || !state.player) return;
+            const pl = typeof state.player.getPlaylist === 'function' ? state.player.getPlaylist() : null;
+            const vd = typeof state.player.getVideoData === 'function' ? state.player.getVideoData() : null;
+            if (Array.isArray(pl) && pl.length > 0 && (vd?.list === listId || JSON.stringify(pl) !== prevKey)) {
+              finish(resolve, { ids: pl.slice(), firstVd: vd || null });
+            }
+          };
+          const poll = setInterval(check, 200);
+          const timer = setTimeout(() => finish(resolve, null), timeoutMs);
+          check();
+        });
+
+        const prevKey = JSON.stringify((state.player && typeof state.player.getPlaylist === 'function' && state.player.getPlaylist()) || []);
+        if (state.ready && state.player && typeof state.player.cuePlaylist === 'function') {
+          state.player.cuePlaylist({ listType: 'playlist', list: listId, index: 0 });
+          const res = await waitForIds(prevKey, 3500);
+          if (res && res.ids.length) return res;
+        }
+
+        // Fallback: recreate YT.Player initialized directly with the playlist
+        await recreatePlayer({ listType: 'playlist', list: listId });
+        const res2 = await waitForIds('[]', 5000);
+        if (res2 && res2.ids.length) return res2;
+
+        throw new Error('無法讀取此播放清單的曲目，請確認連結正確且清單權限為「公開」或「不公開」。');
+      }
+
+      async function hydrateQueueMetadata(token, ids) {
+        const BATCH = 5;
+        for (let start = 1; start < ids.length; start += BATCH) {
+          if (token !== state.importToken) return;
+          const slice = ids.slice(start, start + BATCH);
+          await Promise.all(slice.map(async (vid, offset) => {
+            const meta = await fetchVideoMeta(vid);
+            if (token !== state.importToken) return;
+            const item = state.queue[start + offset];
+            if (item && item.videoId === vid) {
+              item.title = meta.title;
+              item.artist = meta.artist;
+              if (state.idx === start + offset && !state.playlistMode) {
+                $('trackTitle').textContent = item.title;
+                $('trackArtist').textContent = item.artist || 'YouTube Music';
+                $('lrcSearchTitle').value = item.title;
+                fetchLyrics(item.title, item.artist, item.duration);
+              }
+            }
+          }));
+          if (token !== state.importToken) return;
+          localStorage.setItem('koto_ios_q_v1', JSON.stringify(state.queue));
+          renderQueue();
+        }
       }
 
       async function handleImport() {
@@ -983,14 +1094,38 @@
         if (!raw) return;
         const { videoId, listId } = parseYtmLink(raw);
 
-        // Native YouTube Music Playlist Playback directly in iOS Safari!
+        // Import full YouTube / YouTube Music playlist into the local queue
         if (listId && (!videoId || /\/playlist\b/.test(raw))) {
-          if (!state.ready || !state.player) { $('importMsg').textContent = '播放器準備中，請再試一次。'; return; }
-          state.playlistMode = true;
-          state.lastVideoId = '';
-          state.player.loadPlaylist({ list: listId, listType: 'playlist', index: 0 });
-          $('importMsg').textContent = '已載入 YouTube Music 播放清單！換歌時會自動抓取新歌詞與假名。';
-          $('sheetBackdrop').classList.add('hidden');
+          if (!state.ready || !state.player) { $('importMsg').textContent = '播放器準備中，請稍候再試一次。'; return; }
+          const btn = $('ytmImportBtn');
+          btn.disabled = true;
+          $('importMsg').textContent = '正在讀取播放清單曲目…';
+          try {
+            const token = ++state.importToken;
+            const { ids, firstVd } = await resolvePlaylistIds(listId);
+            if (token !== state.importToken) return;
+
+            const firstFallback = firstVd?.title ? cleanTitleArtist(firstVd.title, firstVd.author || '').title : '';
+            const firstMeta = await fetchVideoMeta(ids[0], firstFallback);
+            if (token !== state.importToken) return;
+
+            state.queue = ids.map((vid, idx) => idx === 0
+              ? { videoId: vid, title: firstMeta.title, artist: firstMeta.artist, duration: 0 }
+              : { videoId: vid, title: `讀取曲目 ${idx + 1}…`, artist: 'YouTube Music', duration: 0 }
+            );
+            localStorage.setItem('koto_ios_q_v1', JSON.stringify(state.queue));
+            selectQueueTrack(0, true);
+            $('ytmUrlInput').value = '';
+            $('importMsg').textContent = `已匯入播放清單（共 ${ids.length} 首）！`;
+            $('sheetBackdrop').classList.add('hidden');
+
+            // Hydrate remaining track titles & artists in background
+            hydrateQueueMetadata(token, ids);
+          } catch (err) {
+            $('importMsg').textContent = err?.message || '讀取播放清單失敗，請確認連結是否為公開或不公開清單。';
+          } finally {
+            btn.disabled = false;
+          }
           return;
         }
 
@@ -1000,15 +1135,7 @@
         }
 
         $('importMsg').textContent = '正在讀取歌曲資訊…';
-        let title = videoId, artist = '';
-        try {
-          const r = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}`);
-          const d = await r.json();
-          if (d.title) {
-            const c = cleanTitleArtist(d.title, d.author_name || '');
-            title = c.title; artist = c.artist;
-          }
-        } catch {}
+        const { title, artist } = await fetchVideoMeta(videoId);
 
         const existing = state.queue.findIndex((x) => x.videoId === videoId);
         if (existing >= 0) {
@@ -1023,24 +1150,27 @@
         $('sheetBackdrop').classList.add('hidden');
       }
 
-      function initPlayer() {
+      function initPlayer(opts = {}) {
         if (state.player || typeof window.YT === 'undefined' || !window.YT.Player) return;
         const first = state.queue[0];
-        state.player = new window.YT.Player('ytMount', {
-          videoId: first.videoId,
-          playerVars: { playsinline: 1, rel: 0, modestbranding: 1, controls: 1 },
+        const playerVars = { playsinline: 1, rel: 0, controls: 1, ...(opts.extraPlayerVars || {}) };
+        if (location.protocol === 'http:' || location.protocol === 'https:') {
+          playerVars.origin = location.origin;
+        }
+        const cfg = {
+          playerVars,
           events: {
             onReady: () => {
               state.ready = true;
-              setInterval(syncTick, 70);
+              if (!state.tickTimer) state.tickTimer = setInterval(syncTick, 70);
+              if (typeof opts.onReadyOnce === 'function') opts.onReadyOnce();
             },
             onStateChange: (e) => {
               const S = window.YT.PlayerState;
               state.playing = e.data === S.PLAYING;
               $('playBtn').textContent = state.playing ? '暫停' : '播放';
 
-              // Detect track change inside YouTube Music playlist automatically!
-              if (e.data === S.PLAYING && typeof state.player.getVideoData === 'function') {
+              if (state.playlistMode && (e.data === S.PLAYING || e.data === S.CUED) && typeof state.player.getVideoData === 'function') {
                 const vd = state.player.getVideoData();
                 if (vd && vd.video_id && vd.video_id !== state.lastVideoId) {
                   state.lastVideoId = vd.video_id;
@@ -1051,14 +1181,27 @@
                   fetchLyrics(c.title, c.artist, state.player.getDuration() || 0);
                 }
               }
-              if (e.data === S.ENDED && !state.playlistMode) {
+              if (e.data === S.ENDED && !state.playlistMode && state.queue.length > 0) {
                 selectQueueTrack((state.idx + 1) % state.queue.length, true);
               }
             },
+            onError: (e) => {
+              if (typeof state.playlistErrorHandler === 'function') {
+                state.playlistErrorHandler(e.data);
+                return;
+              }
+              if (e.data === 101 || e.data === 150) {
+                setStatus('此影片作者禁止外部嵌入播放，請按 › 切換下一首', false);
+              } else if (e.data === 100) {
+                setStatus('找不到影片或影片已設為私人，請按 › 切換下一首', false);
+              }
+            },
           },
-        });
+        };
+        if (!playerVars.list && first) cfg.videoId = first.videoId;
+        state.player = new window.YT.Player('ytMount', cfg);
       }
-      window.onYouTubeIframeAPIReady = initPlayer;
+      window.onYouTubeIframeAPIReady = () => initPlayer();
 
       function syncTick() {
         if (!state.ready || !state.player || typeof state.player.getCurrentTime !== 'function') return;
@@ -1170,11 +1313,19 @@
       });
 
       $('queueList').onclick = (e) => {
+        if (e.target.closest('#resetQueueBtn')) {
+          state.importToken++;
+          state.queue = STARTER.map((x) => ({ ...x }));
+          localStorage.removeItem('koto_ios_q_v1');
+          selectQueueTrack(0, false);
+          return;
+        }
         const item = e.target.closest('[data-qi]');
         if (item) { selectQueueTrack(Number(item.dataset.qi), true); $('sheetBackdrop').classList.add('hidden'); }
       };
 
       $('ytmImportBtn').onclick = handleImport;
+      $('ytmUrlInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') handleImport(); });
 
       $('lrcSearchBtn').onclick = () => {
         const q = $('lrcSearchTitle').value.trim();
