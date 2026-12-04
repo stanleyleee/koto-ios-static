@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#11100f" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>詞韻 KOTO — iOS 免後端日文同步歌詞與漢字假名播放器</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #11100f;
+      --panel: #181614;
+      --elevated: #211e1b;
+      --border: rgba(244, 239, 230, 0.1);
+      --border-strong: rgba(244, 239, 230, 0.18);
+      --text: #f4efe6;
+      --muted: #a1988b;
+      --dim: #6f685f;
+      --accent: #d94e3b;
+      --accent-soft: rgba(217, 78, 59, 0.14);
+      --accent-text: #f38272;
+      --rt-idle: #e8b7a8;
+      --rt-dim: #a99f93;
+      --lyric-idle: rgba(244, 239, 230, 0.9);
+      --lyric-dim: rgba(244, 239, 230, 0.48);
+      --lyric-size: 1.38rem;
+      --font-sans: 'Noto Sans TC', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-serif: 'Noto Serif JP', Georgia, serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    }
+
+    [data-theme='light'] {
+      --bg: #f5f1e8;
+      --panel: #ede8dc;
+      --elevated: #faf7f0;
+      --border: rgba(29, 25, 22, 0.1);
+      --border-strong: rgba(29, 25, 22, 0.2);
+      --text: #1d1916;
+      --muted: #625a50;
+      --dim: #8f867a;
+      --accent: #c43e2d;
+      --accent-soft: rgba(196, 62, 45, 0.11);
+      --accent-text: #b23424;
+      --rt-idle: #a33a2b;
+      --rt-dim: #73685b;
+      --lyric-idle: rgba(29, 25, 22, 0.9);
+      --lyric-dim: rgba(29, 25, 22, 0.48);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+
+    .ios-shell {
+      max-width: 960px;
+      margin: 0 auto;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      overflow: hidden;
+    }
+
+    /* Top Sticky Header + Compact iPhone Player */
+    .top-dock {
+      flex-shrink: 0;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px 8px;
+    }
+
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .seal {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #faf7f2;
+      font-family: var(--font-serif);
+      font-weight: 700;
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-family: var(--font-serif);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-tag {
+      font-size: 11px;
+      color: var(--muted);
+      margin-left: 4px;
+      font-family: var(--font-mono);
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: var(--elevated);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #faf7f2;
+      font-weight: 500;
+    }
+
+    .btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+
+    /* Compact Player Strip (Side-by-side on desktop/tablet, compact 16:9 on phone) */
+    .player-grid {
+      display: grid;
+      grid-template-columns: 168px minmax(0, 1fr);
+      gap: 12px;
+      padding: 0 14px 10px;
+      align-items: center;
+    }
+
+    .yt-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #080807;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .yt-wrap iframe, #ytMount {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+
+    .deck-right {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .track-title {
+      font-family: var(--font-serif);
+      font-size: 15px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .track-sub {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .play-pill {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: none;
+      background: var(--accent);
+      color: #faf7f2;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .time-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      margin-left: auto;
+    }
+
+    /* Ruby & Sync Toolbar */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 14px;
+      border-top: 1px solid var(--border);
+      overflow-x: auto;
+    }
+
+    .seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .seg button {
+      height: 25px;
+      padding: 0 9px;
+      border: none;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .seg button.active {
+      background: var(--elevated);
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .offset-group {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .offset-group button {
+      height: 27px;
+      padding: 0 8px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+
+    .offset-group .val {
+      color: var(--text);
+      border-left: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      min-width: 44px;
+    }
+
+    /* Status Strip */
+    .status-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 14px;
+      font-size: 11.5px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .status-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-dot::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--dim);
+      flex-shrink: 0;
+    }
+
+    .status-dot.synced::before { background: var(--accent); }
+    .status-dot.synced { color: var(--text); }
+
+    /* Lyrics Viewport */
+    .lyrics-viewport {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 18px 14px 40vh;
+      font-family: var(--font-serif);
+    }
+
+    .lyrics-viewport.sans { font-family: var(--font-sans); }
+    .lyrics-viewport.ruby-hidden rt { display: none; }
+
+    .lyric-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      margin: 2px 0;
+      border-radius: 10px;
+      border-left: 2.5px solid transparent;
+      color: var(--lyric-dim);
+      cursor: pointer;
+      transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .lyrics-viewport.is-idle .lyric-row { color: var(--lyric-idle); }
+    .lyrics-viewport.is-idle .lyric-row rt { color: var(--rt-idle); }
+
+    .lyric-row.active {
+      color: var(--text);
+      background: var(--accent-soft);
+      border-left-color: var(--accent);
+    }
+
+    .lyric-row.active rt { color: var(--rt-idle); }
+
+    .lyric-ts {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--dim);
+      padding-top: 1.05em;
+      width: 38px;
+      flex-shrink: 0;
+    }
+
+    .lyric-row.active .lyric-ts { color: var(--accent-text); }
+
+    .lyric-main {
+      font-size: var(--lyric-size);
+      line-height: 2.55;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+    }
+
+    .lyric-main ruby { ruby-position: over; ruby-align: center; }
+    .lyric-main rt {
+      font-family: var(--font-sans);
+      font-size: 0.46em;
+      font-weight: 500;
+      color: var(--rt-dim);
+      user-select: none;
+    }
+
+    .lyric-romaji {
+      margin-top: -4px;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 16px;
+      color: var(--muted);
+      line-height: 1.8;
+    }
+
+    /* Bottom Sheet / Drawer Modal */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(0, 0, 0, 0.65);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .sheet-backdrop.hidden { display: none; }
+
+    .sheet {
+      width: min(640px, 100%);
+      max-height: 82dvh;
+      background: var(--panel);
+      border-top: 1px solid var(--border-strong);
+      border-radius: 16px 16px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sheet-title { margin: 0; font-size: 15px; font-weight: 600; }
+
+    .sheet-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sheet-tab {
+      height: 38px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+
+    .sheet-tab.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+    }
+
+    .sheet-body {
+      padding: 14px 16px 20px;
+      overflow-y: auto;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sheet-body.active { display: flex; }
+
+    .input, .textarea {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--elevated);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .input:focus, .textarea:focus { border-color: var(--accent); }
+
+    .list-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    .list-item.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .item-title { font-size: 14px; font-weight: 500; }
+    .item-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .hint { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 0; }
+
+    @media (max-width: 520px) {
+      .player-grid { grid-template-columns: 136px minmax(0, 1fr); gap: 10px; }
+      .lyric-ts { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ios-shell">
+    <div class="top-dock">
+      <div class="brand-row">
+        <div class="brand-left">
+          <span class="seal">詞</span>
+          <span class="brand-name">詞韻 KOTO<span class="brand-tag">iOS</span></span>
+        </div>
+        <div class="top-actions">
+          <button id="openSheetBtn" class="btn primary" type="button">歌單 / 貼上 YTM</button>
+          <button id="themeBtn" class="btn" type="button" title="切換主題">墨/紙</button>
+        </div>
+      </div>
+
+      <div class="player-grid">
+        <div class="yt-wrap"><div id="ytMount"></div></div>
+        <div class="deck-right">
+          <div id="trackTitle" class="track-title">Lemon</div>
+          <div id="trackArtist" class="track-sub">米津玄師</div>
+          <div class="controls-row">
+            <button id="playBtn" class="play-pill" type="button">播放</button>
+            <button id="prevBtn" class="btn" type="button" aria-label="上一首">‹</button>
+            <button id="nextBtn" class="btn" type="button" aria-label="下一首">›</button>
+            <button id="speedBtn" class="btn" type="button">1.0×</button>
+            <button id="loopBtn" class="btn" type="button">單句</button>
+            <span id="timeBadge" class="time-badge">00:00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="假名模式">
+          <button type="button" data-ruby="hiragana" class="active">平假名</button>
+          <button type="button" data-ruby="katakana">片假名</button>
+          <button type="button" data-ruby="romaji">羅馬音</button>
+          <button type="button" data-ruby="none">原文</button>
+        </div>
+
+        <div class="offset-group">
+          <button id="offMinus" type="button">−0.2s</button>
+          <button id="offVal" class="val" type="button">0.0s</button>
+          <button id="offPlus" type="button">+0.2s</button>
+        </div>
+
+        <div style="display:flex;gap:5px;flex-shrink:0;">
+          <button id="fontBtn" class="btn" type="button">明朝</button>
+          <button id="sizeDec" class="btn" type="button">A−</button>
+          <button id="sizeInc" class="btn" type="button">A+</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="status-strip">
+      <span id="statusDot" class="status-dot">載入日文漢字假名詞典中…</span>
+      <button id="openLyricsTabBtn" class="btn" style="height:24px;padding:0 8px;font-size:11px;" type="button">切換歌詞 / 貼上</button>
+    </div>
+
+    <main id="lyricsViewport" class="lyrics-viewport is-idle">
+      <div class="empty-state">正在初始化日文形態素引擎（Kuromoji）並載入同步歌詞…</div>
+    </main>
+  </div>
+
+  <!-- Bottom Sheet: Queue / Paste YTM Link or Playlist / Lyrics Picker -->
+  <div id="sheetBackdrop" class="sheet-backdrop hidden">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 class="sheet-title">歌單、匯入 YouTube Music 與歌詞</h2>
+        <button id="closeSheetBtn" class="btn" type="button">關閉</button>
+      </div>
+      <div class="sheet-tabs">
+        <button type="button" class="sheet-tab active" data-stab="queue">播放清單</button>
+        <button type="button" class="sheet-tab" data-stab="import">貼上 YTM 連結</button>
+        <button type="button" class="sheet-tab" data-stab="lyrics">歌詞版本 / 自訂</button>
+      </div>
+
+      <!-- Tab 1: Queue -->
+      <div id="stabQueue" class="sheet-body active">
+        <div id="queueList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <!-- Tab 2: Import YTM Song or Playlist -->
+      <div id="stabImport" class="sheet-body">
+        <p class="hint">支援直接貼上 <strong>music.youtube.com 單曲連結</strong>，或<strong>公開／不公開的 YouTube Music 播放清單連結</strong>（整份歌單會直接在播放器連續播放，換歌時自動抓新歌詞並標註假名！）。</p>
+        <input id="ytmUrlInput" class="input" type="url" placeholder="https://music.youtube.com/watch?v=... 或 playlist?list=..." />
+        <button id="ytmImportBtn" class="btn primary" style="height:38px;" type="button">載入並播放</button>
+        <p id="importMsg" class="hint"></p>
+      </div>
+
+      <!-- Tab 3: Lyrics Search / Candidates / Custom Paste -->
+      <div id="stabLyrics" class="sheet-body">
+        <div style="display:flex;gap:6px;">
+          <input id="lrcSearchTitle" class="input" type="text" placeholder="手動輸入日文歌名重搜歌詞（如：夜に駆ける）" />
+          <button id="lrcSearchBtn" class="btn primary" style="height:38px;flex-shrink:0;" type="button">搜尋</button>
+        </div>
+        <div id="candList" style="display:flex;flex-direction:column;gap:6px;"></div>
+        <hr style="border:none;border-top:1px solid var(--border);margin:6px 0;" />
+        <p class="hint">或直接貼上 LRC／純日文歌詞，立即自動加上假名：</p>
+        <textarea id="customLrcInput" class="textarea" rows="5" placeholder="[00:12.34] 夢ならばどれほどよかったでしょう"></textarea>
+        <button id="applyCustomBtn" class="btn primary" style="height:36px;" type="button">套用並標註漢字假名</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Load local kuromoji.js first, fallback to jsDelivr CDN if single-file hosted -->
+  <script src="./kuromoji.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js';document.head.appendChild(s);"></script>
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const STARTER = [
+        { videoId: 'SX_ViT4Ra7k', title: 'Lemon', artist: '米津玄師', duration: 274 },
+        { videoId: 'Y4nEEZwckuU', title: '群青', artist: 'YOASOBI', duration: 262 },
+        { videoId: 'TQ8WlA2GXbk', title: 'Pretender', artist: 'Official髭男dism', duration: 336 },
+        { videoId: '0xSiBpUdW4E', title: 'マリーゴールド', artist: 'あいみょん', duration: 322 },
+        { videoId: 'ZRtdQ81jPUQ', title: 'アイドル', artist: 'YOASOBI', duration: 226 },
+        { videoId: 'UM9XNpgrqVk', title: '怪獣の花唄', artist: 'Vaundy', duration: 233 },
+        { videoId: 'TcLLpZBWsck', title: 'きらり', artist: '藤井風', duration: 240 },
+      ];
+
+      const SPEEDS = [0.75, 0.85, 1.0, 1.25];
+      const COMPOUND_READINGS = {
+        二人: 'フタリ', 一人: 'ヒトリ', 今日: 'キョウ', 明日: 'アシタ', 昨日: 'キノウ',
+        大人: 'オトナ', 笑顔: 'エガオ', 言葉: 'コトバ', 本当: 'ホントウ', 友達: 'トモダチ',
+        今年: 'コトシ', 今夜: 'コンヤ', 今朝: 'ケサ', 一緒: 'イッショ', 一生: 'イッショウ',
+        一瞬: 'イッシュン', 一日: 'イチニチ', 一秒: 'イチビョウ', 世界中: 'セカイジュウ',
+        星空: 'ホシゾラ', 青空: 'アオゾラ', 夜空: 'ヨゾラ', 僕ら: 'ボクラ', 君ら: 'キミラ',
+        貴方: 'アナタ', 何処: 'ドコ', 何故: 'ナゼ', 昏い: 'クライ', 昏: 'クラ', 降り止む: 'フリヤム',
+      };
+
+      const KANJI_RE = /[\u4e00-\u9faf\u3400-\u4dbf々〆ヵヶ]/;
+      const JP_RE = /[\u3040-\u309f\u30a0-\u30ff\u4e00-\u9faf]/g;
+      const DIGRAPHS = {
+        きゃ:'kya',きゅ:'kyu',きょ:'kyo',しゃ:'sha',しゅ:'shu',しょ:'sho',ちゃ:'cha',ちゅ:'chu',ちょ:'cho',
+        にゃ:'nya',にゅ:'nyu',にょ:'nyo',ひゃ:'hya',ひゅ:'hyu',ひょ:'hyo',みゃ:'mya',みゅ:'myu',みょ:'myo',
+        りゃ:'rya',りゅ:'ryu',りょ:'ryo',ぎゃ:'gya',ぎゅ:'gyu',ぎょ:'gyo',じゃ:'ja',じゅ:'ju',じょ:'jo',
+        びゃ:'bya',びゅ:'byu',びょ:'byo',ぴゃ:'pya',ぴゅ:'pyu',ぴょ:'pyo',ふぁ:'fa',ふぃ:'fi',ふぇ:'fe',ふぉ:'fo'
+      };
+      const MONO = {
+        あ:'a',い:'i',う:'u',え:'e',お:'o',か:'ka',き:'ki',く:'ku',け:'ke',こ:'ko',
+        さ:'sa',し:'shi',す:'su',せ:'se',そ:'so',た:'ta',ち:'chi',つ:'tsu',て:'te',と:'to',
+        な:'na',に:'ni',ぬ:'nu',ね:'ne',の:'no',は:'ha',ひ:'hi',ふ:'fu',へ:'he',ほ:'ho',
+        ま:'ma',み:'mi',む:'mu',め:'me',も:'mo',や:'ya',ゆ:'yu',よ:'yo',ら:'ra',り:'ri',
+        る:'ru',れ:'re',ろ:'ro',わ:'wa',を:'wo',ん:'n',が:'ga',ぎ:'gi',ぐ:'gu',げ:'ge',ご:'go',
+        ざ:'za',じ:'ji',ず:'zu',ぜ:'ze',ぞ:'zo',だ:'da',ぢ:'ji',づ:'zu',で:'de',ど:'do',
+        ば:'ba',び:'bi',ぶ:'bu',べ:'be',ぼ:'bo',ぱ:'pa',ぴ:'pi',ぷ:'pu',ぺ:'pe',ぽ:'po',
+        ぁ:'a',ぃ:'i',ぅ:'u',ぇ:'e',ぉ:'o',ゃ:'ya',ゅ:'yu',ょ:'yo',ゔ:'vu'
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const fmt = (sec) => {
+        if (!Number.isFinite(sec) || sec < 0) return '00:00';
+        return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+      };
+      const kataToHira = (s) => String(s || '').replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+      const hiraToKata = (s) => String(s || '').replace(/[\u3041-\u3096]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
+      const escReg = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+      function toRomaji(input) {
+        const h = kataToHira(input);
+        let out = '';
+        for (let i = 0; i < h.length; i++) {
+          const ch = h[i], next = h[i + 1] || '';
+          if (ch === 'っ') {
+            const nr = DIGRAPHS[h.slice(i + 1, i + 3)] || MONO[next] || '';
+            if (nr && /^[bcdfghjklmnpqrstvwxyz]/.test(nr)) out += nr.startsWith('ch') ? 't' : nr[0];
+            continue;
+          }
+          if (ch === 'ー') { const m = out.match(/[aeiou]$/); if (m) out += m[0]; continue; }
+          if (DIGRAPHS[ch + next]) { out += DIGRAPHS[ch + next]; i++; continue; }
+          if (ch === 'ん') { out += /^[aiueoy]/.test(MONO[next] || '') ? "n'" : 'n'; continue; }
+          out += MONO[ch] !== undefined ? MONO[ch] : ch;
+        }
+        return out;
+      }
+
+      // Browser Kuromoji loader (tries local ./dict first, falls back to jsDelivr CDN)
+      let tokenizer = null;
+      let tokenizerReady = null;
+      function loadTokenizer() {
+        if (tokenizerReady) return tokenizerReady;
+        tokenizerReady = new Promise((resolve) => {
+          const tryBuild = (dicPath, fallback) => {
+            if (typeof window.kuromoji === 'undefined') {
+              setTimeout(() => tryBuild(dicPath, fallback), 200);
+              return;
+            }
+            window.kuromoji.builder({ dicPath }).build((err, t) => {
+              if (!err && t) { tokenizer = t; resolve(t); }
+              else if (fallback) tryBuild(fallback, null);
+              else resolve(null);
+            });
+          };
+          tryBuild('./dict', 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict');
+        });
+        return tokenizerReady;
+      }
+
+      function mergeCompounds(raw) {
+        const out = [];
+        for (let i = 0; i < raw.length; i++) {
+          let hit = false;
+          for (const span of [3, 2]) {
+            if (i + span <= raw.length) {
+              const s = raw.slice(i, i + span).map((x) => x.surface_form).join('');
+              if (COMPOUND_READINGS[s]) {
+                out.push({ surface_form: s, reading: COMPOUND_READINGS[s], pos: raw[i].pos });
+                i += span - 1; hit = true; break;
+              }
+            }
+          }
+          if (!hit) {
+            const t = raw[i];
+            out.push(COMPOUND_READINGS[t.surface_form] ? { ...t, reading: COMPOUND_READINGS[t.surface_form] } : t);
+          }
+        }
+        return out;
+      }
+
+      function alignKanji(surface, hira) {
+        if (!KANJI_RE.test(surface) || !hira) return [{ t: surface }];
+        const chunks = [];
+        let cur = '', isK = KANJI_RE.test(surface[0]);
+        for (const ch of surface) {
+          const k = KANJI_RE.test(ch);
+          if (k === isK) cur += ch;
+          else { chunks.push({ text: cur, isK }); cur = ch; isK = k; }
+        }
+        if (cur) chunks.push({ text: cur, isK });
+        if (chunks.length === 1 && chunks[0].isK) return [{ t: surface, h: hira }];
+
+        const re = new RegExp('^' + chunks.map((c) => c.isK ? '(.+?)' : '(' + escReg(kataToHira(c.text)) + ')').join('') + '$');
+        const m = hira.match(re);
+        if (!m) return [{ t: surface, h: hira }];
+        return chunks.map((c, idx) => c.isK ? { t: c.text, h: m[idx + 1] } : { t: c.text });
+      }
+
+      function annotateLine(text) {
+        if (!text || !text.trim() || !tokenizer) return { text, segments: [{ t: text }], romaji: '' };
+        const toks = mergeCompounds(tokenizer.tokenize(text));
+        const segments = [], romParts = [];
+        const pMap = { は: 'wa', へ: 'e', を: 'o' };
+        for (const tok of toks) {
+          const s = tok.surface_form;
+          const rawR = tok.reading && tok.reading !== '*' ? tok.reading : '';
+          const hira = rawR ? kataToHira(rawR) : kataToHira(s);
+          romParts.push(tok.pos === '助詞' && pMap[s] ? pMap[s] : toRomaji(hira));
+          if (KANJI_RE.test(s) && rawR) {
+            for (const seg of alignKanji(s, hira)) {
+              segments.push(seg.h ? { t: seg.t, h: seg.h, k: hiraToKata(seg.h) } : { t: seg.t });
+            }
+          } else {
+            if (segments.length && !segments[segments.length - 1].h) segments[segments.length - 1].t += s;
+            else segments.push({ t: s });
+          }
+        }
+        return { text, segments, romaji: romParts.join(' ').replace(/\s{2,}/g, ' ').trim() };
+      }
+
+      function parseLrc(raw) {
+        const lines = [];
+        for (const row of String(raw || '').split(/\r?\n/)) {
+          const re = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+          const ts = [];
+          let m;
+          while ((m = re.exec(row)) !== null) {
+            ts.push(parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + parseInt((m[3] || '0').padEnd(3, '0').slice(0, 3), 10) / 1000);
+          }
+          if (!ts.length) continue;
+          const text = row.replace(re, '').trim();
+          if (!text) continue;
+          for (const t of ts) lines.push({ time: t, text });
+        }
+        return lines.sort((a, b) => a.time - b.time);
+      }
+
+      function cleanTitleArtist(rawTitle, rawArtist) {
+        let title = String(rawTitle || '').replace(/[\(\[\【\［\（][^)\]\】\］\）]*(?:official|music\s*video|m\/?v|audio|lyric|ver\.?|live|pv|full|公式)[^)\]\】\］\）]*[\)\]\】\］\）]/gi, ' ').trim();
+        let artist = String(rawArtist || '').replace(/\s*-\s*Topic$/i, '').split('、')[0].trim();
+        const jpQ = title.match(/^(.+?)\s*[「『]([^」』]+)[」』]/);
+        if (jpQ) { artist = artist || jpQ[1].trim(); title = jpQ[2].trim(); }
+        else if (title.includes(' - ')) { const p = title.split(' - '); if (!artist) artist = p[0].trim(); title = p.slice(1).join(' - ').trim(); }
+        else if (title.includes(' / ')) { const p = title.split(' / '); title = p[0].trim(); if (!artist) artist = p[1].trim(); }
+        return { title: title || rawTitle, artist };
+      }
+
+      // App State
+      const state = {
+        queue: JSON.parse(localStorage.getItem('koto_ios_q_v1') || 'null') || STARTER,
+        idx: 0,
+        playlistMode: false,
+        lastVideoId: '',
+        player: null,
+        ready: false,
+        playing: false,
+        rubyMode: 'hiragana',
+        fontSerif: true,
+        fontSize: 1.38,
+        speedIdx: 2,
+        loopLine: false,
+        loopIdx: -1,
+        offset: 0,
+        lyrics: null,
+        candidates: [],
+        activeIdx: -1,
+        manualScrollUntil: 0,
+      };
+
+      function setStatus(text, synced = false) {
+        $('statusDot').textContent = text;
+        $('statusDot').classList.toggle('synced', synced);
+      }
+
+      async function fetchLyrics(title, artist, duration) {
+        setStatus(`正在搜尋「${title}」同步歌詞並標註假名…`);
+        await loadTokenizer();
+        const clean = cleanTitleArtist(title, artist);
+        const queries = [clean.artist ? `${clean.title} ${clean.artist}` : clean.title, clean.title];
+        const map = new Map();
+        for (const q of queries) {
+          try {
+            const r = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
+            const arr = await r.json();
+            if (Array.isArray(arr)) arr.forEach((x) => { if (!map.has(x.id)) map.set(x.id, x); });
+          } catch {}
+          if (map.size >= 10) break;
+        }
+        const scored = Array.from(map.values()).map((c) => {
+          const body = c.syncedLyrics || c.plainLyrics || '';
+          let s = c.syncedLyrics ? 60 : (c.plainLyrics ? 15 : -1000);
+          if (c.instrumental || /(inst|karaoke|off\s*vocal|カラオケ)/i.test(c.trackName || '')) s -= 120;
+          if ((body.match(JP_RE) || []).length > 20) s += 45;
+          if (duration && c.duration) {
+            const diff = Math.abs(c.duration - duration);
+            if (diff <= 4) s += 40; else if (diff <= 12) s += 20;
+          }
+          return { c, s };
+        }).filter((x) => x.s > -30).sort((a, b) => b.s - a.s);
+
+        state.candidates = scored.slice(0, 10).map((x) => x.c);
+        renderCandidates();
+        if (!scored.length) {
+          state.lyrics = null;
+          setStatus('找不到自動歌詞，可點右側手動重搜或貼上', false);
+          $('lyricsViewport').innerHTML = '<div class="empty-state">這首歌未自動配對到歌詞。<br/>請點右上角「切換歌詞 / 貼上」以日文歌名重搜或直接貼上日文歌詞。</div>';
+          return;
+        }
+        applyLrclibRecord(scored[0].c);
+      }
+
+      function applyLrclibRecord(rec) {
+        const isSynced = Boolean(rec.syncedLyrics);
+        const rawLines = isSynced
+          ? parseLrc(rec.syncedLyrics)
+          : String(rec.plainLyrics || '').split(/\r?\n/).filter((x) => x.trim()).map((text) => ({ time: null, text }));
+        state.lyrics = {
+          id: rec.id,
+          isSynced,
+          title: rec.trackName || '',
+          artist: rec.artistName || '',
+          rawLrc: rec.syncedLyrics || rec.plainLyrics || '',
+          lines: rawLines.map((l) => ({ time: l.time, ...annotateLine(l.text) })),
+        };
+        $('customLrcInput').value = state.lyrics.rawLrc;
+        setStatus(`${isSynced ? '同步歌詞' : '純文字'} · ${rec.trackName || ''}`, isSynced);
+        renderLyrics();
+      }
+
+      function renderLyrics() {
+        const vp = $('lyricsViewport');
+        if (!state.lyrics || !state.lyrics.lines.length) return;
+        const mode = state.rubyMode;
+        vp.classList.toggle('ruby-hidden', mode === 'none');
+        vp.innerHTML = state.lyrics.lines.map((l, i) => {
+          const html = l.segments.map((seg) => !seg.h ? esc(seg.t) : `<ruby>${esc(seg.t)}<rt>${esc(mode === 'katakana' ? seg.k : seg.h)}</rt></ruby>`).join('');
+          const rom = mode === 'romaji' && l.romaji ? `<div class="lyric-romaji">${esc(l.romaji)}</div>` : '';
+          return `
+            <div class="lyric-row" data-li="${i}">
+              <span class="lyric-ts">${l.time !== null ? fmt(l.time) : ''}</span>
+              <div style="flex:1;min-width:0;">
+                <div class="lyric-main">${html}</div>
+                ${rom}
+              </div>
+            </div>
+          `;
+        }).join('');
+        state.activeIdx = -1;
+        vp.classList.add('is-idle');
+        vp.scrollTop = 0;
+      }
+
+      function renderQueue() {
+        $('queueList').innerHTML = state.queue.map((t, i) => `
+          <div class="list-item ${!state.playlistMode && i === state.idx ? 'active' : ''}" data-qi="${i}">
+            <div style="min-width:0;">
+              <div class="item-title">${esc(t.title)}</div>
+              <div class="item-sub">${esc(t.artist || 'YouTube Music')}</div>
+            </div>
+            <span class="time-badge">${t.duration ? fmt(t.duration) : ''}</span>
+          </div>
+        `).join('');
+      }
+
+      function renderCandidates() {
+        $('candList').innerHTML = state.candidates.length
+          ? state.candidates.map((c, i) => `
+            <div class="list-item ${state.lyrics?.id === c.id ? 'active' : ''}" data-ci="${i}">
+              <div style="min-width:0;">
+                <div class="item-title">${esc(c.trackName)}</div>
+                <div class="item-sub">${esc(c.artistName)} · ${c.duration ? fmt(c.duration) : '--:--'} · ${c.syncedLyrics ? '同步' : '純文字'}</div>
+              </div>
+            </div>
+          `).join('')
+          : '<p class="hint">尚無候選版本，可在上方輸入日文歌名搜尋。</p>';
+      }
+
+      function selectQueueTrack(i, autoplay = true) {
+        if (i < 0 || i >= state.queue.length) return;
+        state.playlistMode = false;
+        state.idx = i;
+        const t = state.queue[i];
+        state.lastVideoId = t.videoId;
+        $('trackTitle').textContent = t.title;
+        $('trackArtist').textContent = t.artist || 'YouTube Music';
+        $('lrcSearchTitle').value = t.title;
+        renderQueue();
+        if (state.ready && state.player) {
+          autoplay ? state.player.loadVideoById(t.videoId) : state.player.cueVideoById(t.videoId);
+        }
+        fetchLyrics(t.title, t.artist, t.duration);
+      }
+
+      function parseYtmLink(raw) {
+        const s = String(raw || '').trim();
+        if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return { videoId: s, listId: null };
+        const vm = s.match(/(?:v=|youtu\.be\/|shorts\/)([a-zA-Z0-9_-]{11})/);
+        const lm = s.match(/[?&]list=([a-zA-Z0-9_-]+)/);
+        return { videoId: vm ? vm[1] : null, listId: lm ? lm[1] : null };
+      }
+
+      async function handleImport() {
+        const raw = $('ytmUrlInput').value.trim();
+        if (!raw) return;
+        const { videoId, listId } = parseYtmLink(raw);
+
+        // Native YouTube Music Playlist Playback directly in iOS Safari!
+        if (listId && (!videoId || /\/playlist\b/.test(raw))) {
+          if (!state.ready || !state.player) { $('importMsg').textContent = '播放器準備中，請再試一次。'; return; }
+          state.playlistMode = true;
+          state.lastVideoId = '';
+          state.player.loadPlaylist({ list: listId, listType: 'playlist', index: 0 });
+          $('importMsg').textContent = '已載入 YouTube Music 播放清單！換歌時會自動抓取新歌詞與假名。';
+          $('sheetBackdrop').classList.add('hidden');
+          return;
+        }
+
+        if (!videoId) {
+          $('importMsg').textContent = '無法辨識連結，請貼上 music.youtube.com 歌曲或播放清單連結。';
+          return;
+        }
+
+        $('importMsg').textContent = '正在讀取歌曲資訊…';
+        let title = videoId, artist = '';
+        try {
+          const r = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}`);
+          const d = await r.json();
+          if (d.title) {
+            const c = cleanTitleArtist(d.title, d.author_name || '');
+            title = c.title; artist = c.artist;
+          }
+        } catch {}
+
+        const existing = state.queue.findIndex((x) => x.videoId === videoId);
+        if (existing >= 0) {
+          selectQueueTrack(existing, true);
+        } else {
+          state.queue.unshift({ videoId, title, artist, duration: 0 });
+          localStorage.setItem('koto_ios_q_v1', JSON.stringify(state.queue));
+          selectQueueTrack(0, true);
+        }
+        $('ytmUrlInput').value = '';
+        $('importMsg').textContent = '';
+        $('sheetBackdrop').classList.add('hidden');
+      }
+
+      function initPlayer() {
+        if (state.player || typeof window.YT === 'undefined' || !window.YT.Player) return;
+        const first = state.queue[0];
+        state.player = new window.YT.Player('ytMount', {
+          videoId: first.videoId,
+          playerVars: { playsinline: 1, rel: 0, modestbranding: 1, controls: 1 },
+          events: {
+            onReady: () => {
+              state.ready = true;
+              setInterval(syncTick, 70);
+            },
+            onStateChange: (e) => {
+              const S = window.YT.PlayerState;
+              state.playing = e.data === S.PLAYING;
+              $('playBtn').textContent = state.playing ? '暫停' : '播放';
+
+              // Detect track change inside YouTube Music playlist automatically!
+              if (e.data === S.PLAYING && typeof state.player.getVideoData === 'function') {
+                const vd = state.player.getVideoData();
+                if (vd && vd.video_id && vd.video_id !== state.lastVideoId) {
+                  state.lastVideoId = vd.video_id;
+                  const c = cleanTitleArtist(vd.title || vd.video_id, vd.author || '');
+                  $('trackTitle').textContent = c.title;
+                  $('trackArtist').textContent = c.artist || 'YouTube Music 播放清單';
+                  $('lrcSearchTitle').value = c.title;
+                  fetchLyrics(c.title, c.artist, state.player.getDuration() || 0);
+                }
+              }
+              if (e.data === S.ENDED && !state.playlistMode) {
+                selectQueueTrack((state.idx + 1) % state.queue.length, true);
+              }
+            },
+          },
+        });
+      }
+      window.onYouTubeIframeAPIReady = initPlayer;
+
+      function syncTick() {
+        if (!state.ready || !state.player || typeof state.player.getCurrentTime !== 'function') return;
+        const cur = state.player.getCurrentTime() || 0;
+        const dur = state.player.getDuration() || 0;
+        $('timeBadge').textContent = `${fmt(cur)}${dur ? ' / ' + fmt(dur) : ''}`;
+        if (!state.lyrics || !state.lyrics.isSynced) return;
+
+        const eff = cur + state.offset;
+        const lines = state.lyrics.lines;
+
+        if (state.loopLine && state.loopIdx >= 0 && state.playing) {
+          const nextT = lines[state.loopIdx + 1]?.time ?? (dur || lines[state.loopIdx].time + 5);
+          if (eff >= nextT - 0.08) {
+            state.player.seekTo(Math.max(0, lines[state.loopIdx].time - state.offset), true);
+            return;
+          }
+        }
+
+        let idx = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].time !== null && lines[i].time <= eff + 0.05) idx = i;
+          else break;
+        }
+        if (idx !== state.activeIdx) {
+          state.activeIdx = idx;
+          const vp = $('lyricsViewport');
+          vp.classList.toggle('is-idle', idx < 0);
+          vp.querySelectorAll('.lyric-row').forEach((n) => n.classList.toggle('active', Number(n.dataset.li) === idx));
+          if (idx >= 0 && Date.now() > state.manualScrollUntil) {
+            const target = vp.querySelector(`.lyric-row[data-li="${idx}"]`);
+            if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+      }
+
+      // Bindings
+      const openSheet = (tab) => {
+        $('sheetBackdrop').classList.remove('hidden');
+        document.querySelectorAll('.sheet-tab').forEach((b) => b.classList.toggle('active', b.dataset.stab === tab));
+        ['queue', 'import', 'lyrics'].forEach((k) => $(`stab${k[0].toUpperCase() + k.slice(1)}`).classList.toggle('active', k === tab));
+      };
+      $('openSheetBtn').onclick = () => openSheet('queue');
+      $('openLyricsTabBtn').onclick = () => openSheet('lyrics');
+      $('closeSheetBtn').onclick = () => $('sheetBackdrop').classList.add('hidden');
+      $('sheetBackdrop').onclick = (e) => { if (e.target === $('sheetBackdrop')) $('sheetBackdrop').classList.add('hidden'); };
+      document.querySelectorAll('.sheet-tab').forEach((b) => b.onclick = () => openSheet(b.dataset.stab));
+
+      $('themeBtn').onclick = () => {
+        const cur = document.documentElement.getAttribute('data-theme');
+        document.documentElement.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark');
+      };
+
+      $('playBtn').onclick = () => {
+        if (!state.ready) return;
+        state.playing ? state.player.pauseVideo() : state.player.playVideo();
+      };
+      $('prevBtn').onclick = () => state.playlistMode ? state.player.previousVideo() : selectQueueTrack((state.idx - 1 + state.queue.length) % state.queue.length, true);
+      $('nextBtn').onclick = () => state.playlistMode ? state.player.nextVideo() : selectQueueTrack((state.idx + 1) % state.queue.length, true);
+
+      $('speedBtn').onclick = () => {
+        state.speedIdx = (state.speedIdx + 1) % SPEEDS.length;
+        const r = SPEEDS[state.speedIdx];
+        $('speedBtn').textContent = `${r.toFixed(r === 1 ? 1 : 2).replace(/0$/, '')}×`;
+        if (state.ready) state.player.setPlaybackRate(r);
+      };
+
+      $('loopBtn').onclick = () => {
+        state.loopLine = !state.loopLine;
+        state.loopIdx = state.loopLine ? Math.max(0, state.activeIdx) : -1;
+        $('loopBtn').classList.toggle('active', state.loopLine);
+      };
+
+      document.querySelectorAll('[data-ruby]').forEach((b) => {
+        b.onclick = () => {
+          state.rubyMode = b.dataset.ruby;
+          document.querySelectorAll('[data-ruby]').forEach((x) => x.classList.toggle('active', x.dataset.ruby === state.rubyMode));
+          renderLyrics();
+        };
+      });
+
+      const updateOff = () => {
+        state.offset = Math.round(state.offset * 10) / 10;
+        $('offVal').textContent = `${state.offset > 0 ? '+' : ''}${state.offset.toFixed(1)}s`;
+      };
+      $('offMinus').onclick = () => { state.offset -= 0.2; updateOff(); };
+      $('offPlus').onclick = () => { state.offset += 0.2; updateOff(); };
+      $('offVal').onclick = () => { state.offset = 0; updateOff(); };
+
+      $('fontBtn').onclick = () => {
+        state.fontSerif = !state.fontSerif;
+        $('lyricsViewport').classList.toggle('sans', !state.fontSerif);
+        $('fontBtn').textContent = state.fontSerif ? '明朝' : '黑體';
+      };
+      $('sizeDec').onclick = () => { state.fontSize = Math.max(1.05, +(state.fontSize - 0.1).toFixed(2)); document.documentElement.style.setProperty('--lyric-size', state.fontSize + 'rem'); };
+      $('sizeInc').onclick = () => { state.fontSize = Math.min(2.1, +(state.fontSize + 0.1).toFixed(2)); document.documentElement.style.setProperty('--lyric-size', state.fontSize + 'rem'); };
+
+      $('lyricsViewport').addEventListener('touchstart', () => { state.manualScrollUntil = Date.now() + 5000; }, { passive: true });
+      $('lyricsViewport').addEventListener('click', (e) => {
+        const row = e.target.closest('.lyric-row[data-li]');
+        if (!row || !state.lyrics?.isSynced || !state.ready) return;
+        const i = Number(row.dataset.li);
+        const l = state.lyrics.lines[i];
+        if (l && l.time !== null) {
+          state.player.seekTo(Math.max(0, l.time - state.offset), true);
+          state.player.playVideo();
+          if (state.loopLine) state.loopIdx = i;
+        }
+      });
+
+      $('queueList').onclick = (e) => {
+        const item = e.target.closest('[data-qi]');
+        if (item) { selectQueueTrack(Number(item.dataset.qi), true); $('sheetBackdrop').classList.add('hidden'); }
+      };
+
+      $('ytmImportBtn').onclick = handleImport;
+
+      $('lrcSearchBtn').onclick = () => {
+        const q = $('lrcSearchTitle').value.trim();
+        if (q) fetchLyrics(q, '', state.player?.getDuration?.() || 0);
+      };
+
+      $('candList').onclick = (e) => {
+        const item = e.target.closest('[data-ci]');
+        if (item) { applyLrclibRecord(state.candidates[Number(item.dataset.ci)]); $('sheetBackdrop').classList.add('hidden'); }
+      };
+
+      $('applyCustomBtn').onclick = async () => {
+        const text = $('customLrcInput').value.trim();
+        if (!text) return;
+        await loadTokenizer();
+        const hasTs = /\[\d{1,3}:\d{2}/.test(text);
+        applyLrclibRecord({
+          id: 'custom',
+          trackName: $('trackTitle').textContent,
+          artistName: $('trackArtist').textContent,
+          syncedLyrics: hasTs ? text : '',
+          plainLyrics: hasTs ? '' : text,
+        });
+        $('sheetBackdrop').classList.add('hidden');
+      };
+
+      // Boot
+      renderQueue();
+      if (window.YT && window.YT.Player) initPlayer();
+      selectQueueTrack(0, false);
+    })();
+  </script>
+</body>
+</html>
