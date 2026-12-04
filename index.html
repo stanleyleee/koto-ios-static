@@ -620,7 +620,10 @@
       <!-- Tab 2: Import YTM Song or Playlist -->
       <div id="stabImport" class="sheet-body">
         <p class="hint">支援直接貼上 <strong>music.youtube.com 單曲連結</strong>，或<strong>公開／不公開的 YouTube Music 播放清單連結</strong>（整份歌單會直接在播放器連續播放，換歌時自動抓新歌詞並標註假名！）。</p>
-        <input id="ytmUrlInput" class="input" type="url" placeholder="https://music.youtube.com/watch?v=... 或 playlist?list=..." />
+        <div style="display:flex;gap:6px;">
+          <input id="ytmUrlInput" class="input" style="flex:1;min-width:0;" type="url" placeholder="https://music.youtube.com/watch?v=... 或 playlist?list=..." />
+          <button id="ytmClearBtn" class="btn" style="height:38px;flex-shrink:0;" type="button" aria-label="清除連結">清除</button>
+        </div>
         <button id="ytmImportBtn" class="btn primary" style="height:38px;" type="button">載入並播放</button>
         <p id="importMsg" class="hint"></p>
       </div>
@@ -1334,6 +1337,11 @@
       };
 
       $('ytmImportBtn').onclick = handleImport;
+      $('ytmClearBtn').onclick = () => {
+        $('ytmUrlInput').value = '';
+        $('importMsg').textContent = '';
+        $('ytmUrlInput').focus();
+      };
       $('ytmUrlInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') handleImport(); });
 
       $('lrcSearchBtn').onclick = () => {
