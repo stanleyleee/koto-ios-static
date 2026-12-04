@@ -1033,7 +1033,16 @@
             fn(val);
           };
           state.playlistErrorHandler = (code) => {
-            finish(reject, new Error(`YouTube 無法載入此播放清單（錯誤碼 ${code}），請確認清單權限為「公開」或「不公開」。`));
+            const pl = typeof state.player?.getPlaylist === 'function' ? state.player.getPlaylist() : null;
+            const vd = typeof state.player?.getVideoData === 'function' ? state.player.getVideoData() : null;
+            if (Array.isArray(pl) && pl.length > 0 && (vd?.list === listId || JSON.stringify(pl) !== prevKey)) {
+              finish(resolve, { ids: pl.slice(), firstVd: vd || null });
+              return;
+            }
+            const msg = (code === 101 || code === 150)
+              ? `YouTube 拒絕外部嵌入此清單（錯誤碼 ${code}）：清單內的歌曲多為 YouTube Music 純音檔（Topic／版權方禁止外部嵌入）或無法公開播放，建議改將「官方 MV 影片版」加入清單。`
+              : `YouTube 無法載入此播放清單（錯誤碼 ${code}），請確認清單權限為「公開」或「不公開」。`;
+            finish(reject, new Error(msg));
           };
           const check = () => {
             if (!state.ready || !state.player) return;
